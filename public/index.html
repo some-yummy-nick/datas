@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Практика хранилищ</title>
+    <link rel="stylesheet" href="/assets/app.css">
+  </head>
+  <body>
+    <div class="app">
+      <aside class="app__sidebar" aria-label="Разделы">
+        <div class="brand">
+          <span class="brand__mark">DB</span>
+          <div>
+            <strong class="brand__title">Storage Lab</strong>
+            <small class="brand__meta">MySQL, Redis, MongoDB, Elasticsearch</small>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <button class="nav__item nav__item--active js-nav-item" data-view="catalog" type="button">Каталог</button>
+          <button class="nav__item js-nav-item" data-view="search" type="button">Поиск</button>
+          <button class="nav__item js-nav-item" data-view="order" type="button">Заказ</button>
+          <button class="nav__item js-nav-item" data-view="reports" type="button">Отчеты</button>
+          <button class="nav__item js-nav-item" data-view="activity" type="button">Активность</button>
+        </nav>
+
+        <div class="status">
+          <span class="status__dot js-health-dot"></span>
+          <div>
+            <strong class="status__title js-health-text">Проверка API</strong>
+            <small class="status__meta">localhost:8080</small>
+          </div>
+        </div>
+      </aside>
+
+      <main class="app__workspace">
+        <header class="topbar">
+          <div>
+            <h1>Маркетплейс для практики баз данных</h1>
+            <p>Один интерфейс показывает, какой слой отвечает за транзакции, кеш, события и поиск.</p>
+          </div>
+          <button class="button button--icon js-refresh-all" type="button" title="Обновить данные">↻</button>
+        </header>
+
+        <section class="storage-map" aria-label="Карта хранилищ">
+          <article class="storage-map__node storage-map__node--mysql">
+            <span class="storage-map__label">MySQL</span>
+            <strong class="storage-map__title">Источник истины</strong>
+            <small class="storage-map__meta">товары, заказы, индексы, транзакции</small>
+          </article>
+          <article class="storage-map__node storage-map__node--redis">
+            <span class="storage-map__label">Redis</span>
+            <strong class="storage-map__title">Быстрый слой</strong>
+            <small class="storage-map__meta">кеш, корзина, rate limit, lock</small>
+          </article>
+          <article class="storage-map__node storage-map__node--mongo">
+            <span class="storage-map__label">MongoDB</span>
+            <strong class="storage-map__title">События</strong>
+            <small class="storage-map__meta">activity log и audit log</small>
+          </article>
+          <article class="storage-map__node storage-map__node--elastic">
+            <span class="storage-map__label">Elasticsearch</span>
+            <strong class="storage-map__title">Поиск</strong>
+            <small class="storage-map__meta">релевантность, фильтры, highlight</small>
+          </article>
+        </section>
+
+        <section class="view view--active js-view" data-view-panel="catalog">
+          <div class="section-head">
+            <div>
+              <h2>Каталог MySQL</h2>
+              <p>Фильтры идут в SQL-запросы, повторные запросы попадают в Redis-кеш.</p>
+            </div>
+            <span class="pill js-catalog-cache">cache: unknown</span>
+          </div>
+
+          <form class="form-toolbar js-catalog-form">
+            <label>
+              Категория
+              <select name="category">
+                <option value="">Все</option>
+                <option value="Keyboards">Keyboards</option>
+                <option value="Mice">Mice</option>
+                <option value="Monitors">Monitors</option>
+              </select>
+            </label>
+            <label>
+              Мин. цена
+              <input name="min_price" type="number" min="0" step="1" placeholder="0">
+            </label>
+            <label>
+              Сортировка
+              <select name="sort">
+                <option value="">По умолчанию</option>
+                <option value="price_asc">Дешевле</option>
+                <option value="price_desc">Дороже</option>
+                <option value="rating">Рейтинг</option>
+              </select>
+            </label>
+            <button class="button button--primary" type="submit">Применить</button>
+          </form>
+
+          <div class="product-grid js-product-grid"></div>
+
+          <div class="output-panel output-panel--full output-panel--document">
+            <div class="output-panel__head">
+              <strong>JSON документ Elasticsearch</strong>
+              <span class="js-document-label">products/_doc/{id}</span>
+            </div>
+            <pre class="js-document-output">Нажмите "JSON" у товара, чтобы увидеть документ из индекса products.</pre>
+          </div>
+        </section>
+
+        <section class="view js-view" data-view-panel="search">
+          <div class="section-head">
+            <div>
+              <h2>Elasticsearch поиск</h2>
+              <p>Запрос возвращает score, highlight и исходный документ из индекса `products`.</p>
+            </div>
+          </div>
+
+          <form class="form-toolbar form-toolbar--search js-search-form">
+            <label class="form-toolbar__field form-toolbar__field--grow">
+              Запрос
+              <input name="q" type="search" value="mechanical" placeholder="mechanical keyboard">
+            </label>
+            <label>
+              Сортировка
+              <select name="sort">
+                <option value="">Релевантность</option>
+                <option value="price_asc">Дешевле</option>
+                <option value="price_desc">Дороже</option>
+                <option value="rating">Рейтинг</option>
+              </select>
+            </label>
+            <button class="button button--primary" type="submit">Найти</button>
+          </form>
+
+          <div class="search-results js-search-results"></div>
+
+          <div class="output-panel output-panel--full output-panel--document">
+            <div class="output-panel__head">
+              <strong>JSON документ Elasticsearch</strong>
+              <span class="js-search-document-label">products/_doc/{id}</span>
+            </div>
+            <pre class="js-search-document-output">Нажмите "JSON" у результата поиска, чтобы увидеть _source и служебные поля Elasticsearch.</pre>
+          </div>
+        </section>
+
+        <section class="view js-view" data-view-panel="order">
+          <div class="section-head">
+            <div>
+              <h2>Redis корзина и MySQL заказ</h2>
+              <p>Корзина хранится в Redis, оформление заказа проходит в MySQL-транзакции.</p>
+            </div>
+          </div>
+
+          <div class="split-layout">
+            <form class="panel-form js-cart-form">
+              <label>
+                Cart ID
+                <input name="cart_id" value="frontend-cart">
+              </label>
+              <label>
+                Product ID
+                <input name="product_id" type="number" min="1" value="1">
+              </label>
+              <label>
+                Количество
+                <input name="quantity" type="number" min="1" value="1">
+              </label>
+              <button class="button button--primary" type="submit">Добавить в корзину</button>
+            </form>
+
+            <div class="output-panel">
+              <div class="output-panel__head">
+                <strong>Текущая корзина</strong>
+                <button class="button button--secondary js-create-order" type="button">Создать заказ</button>
+              </div>
+              <pre class="js-cart-output">{}</pre>
+            </div>
+          </div>
+
+          <div class="output-panel output-panel--full">
+            <div class="output-panel__head">
+              <strong>Последний заказ</strong>
+            </div>
+            <pre class="js-order-output">{}</pre>
+          </div>
+        </section>
+
+        <section class="view js-view" data-view-panel="reports">
+          <div class="section-head">
+            <div>
+              <h2>SQL отчеты</h2>
+              <p>Агрегации показывают, где нужны индексы и как читать планы выполнения.</p>
+            </div>
+          </div>
+
+          <div class="report-grid">
+            <article class="report-grid__panel">
+              <h3>Продажи по дням</h3>
+              <div class="js-sales-report"></div>
+            </article>
+            <article class="report-grid__panel">
+              <h3>Топ товаров</h3>
+              <div class="js-top-products-report"></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="view js-view" data-view-panel="activity">
+          <div class="section-head">
+            <div>
+              <h2>MongoDB активность</h2>
+              <p>Просмотры, поиски, корзина и заказы пишутся как документы событий.</p>
+            </div>
+            <button class="button button--secondary js-load-activity" type="button">Обновить</button>
+          </div>
+
+          <div class="activity-list js-activity-list"></div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast js-toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>

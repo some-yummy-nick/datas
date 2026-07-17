@@ -1,0 +1,105 @@
+#!/usr/bin/env php
+<?php
+
+require __DIR__ . '/../src/bootstrap.php';
+
+use App\Support\Database;
+use App\Support\ElasticsearchClient;
+use App\Support\RedisClient;
+
+$command = $argv[1] ?? 'help';
+$database = new Database();
+$pdo = $database->pdo();
+
+function line(string $message): void
+{
+    fwrite(STDOUT, $message . PHP_EOL);
+}
+
+switch ($command) {
+    case 'migrate':
+        $sql = file_get_contents(__DIR__ . '/../database/schema.sql');
+        $pdo->exec($sql);
+        line('Migrations applied.');
+        break;
+
+    case 'seed':
+        $pdo->exec("INSERT IGNORE INTO users (id, name, email, role) VALUES
+            (1, 'Admin User', 'admin@example.com', 'admin'),
+            (2, 'Customer User', 'customer@example.com', 'customer')");
+
+        $pdo->exec("INSERT IGNORE INTO categories (id, name, slug) VALUES
+            (1, 'Keyboards', 'keyboards'),
+            (2, 'Mice', 'mice'),
+            (3, 'Monitors', 'monitors')");
+
+        $products = [
+            [1, 1, 'KB-001', 'KeyPro', 'Mechanical Keyboard TKL', 'Compact mechanical keyboard with hot swap switches.', 89.90, 4.7, 18, 50],
+            [2, 1, 'KB-002', 'KeyPro', 'Mechanical Keyboard Full Size', 'Full size mechanical keyboard for office and gaming.', 119.00, 4.5, 11, 35],
+            [3, 2, 'MS-001', 'Pointer', 'Wireless Mouse Pro', 'Ergonomic wireless mouse with silent clicks.', 49.50, 4.2, 9, 80],
+            [4, 3, 'MN-001', 'ViewLab', '27 Inch 4K Monitor', 'High resolution IPS monitor for productivity.', 329.00, 4.8, 21, 20],
+        ];
+
+        $productStatement = $pdo->prepare(
+            'INSERT IGNORE INTO products
+             (id, category_id, sku, brand, name, description, price, rating, reviews_count)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $inventoryStatement = $pdo->prepare(
+            'INSERT INTO inventory (product_id, quantity)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE quantity = VALUES(quantity)'
+        );
+
+        foreach ($products as $product) {
+            $productStatement->execute(array_slice($product, 0, 9));
+            $inventoryStatement->execute([$product[0], $product[9]]);
+        }
+
+        line('Seed data inserted.');
+        break;
+
+    case 'cache:warm-catalog':
+        $redis = new RedisClient();
+        $popular = $pdo->query(
+            'SELECT p.*, c.name AS category_name
+             FROM products p
+             JOIN categories c ON c.id = p.category_id
+             WHERE p.is_active = 1
+             ORDER BY p.rating DESC
+             LIMIT 10'
+        )->fetchAll();
+        $categories = $pdo->query('SELECT * FROM categories ORDER BY name')->fetchAll();
+        $redis->set('cache:popular_products', json_encode($popular), 3600);
+        $redis->set('cache:categories', json_encode($categories), 3600);
+        line('Catalog cache warmed.');
+        break;
+
+    case 'search:reindex-products':
+        $elastic = new ElasticsearchClient();
+        $products = $pdo->query(
+            'SELECT p.*, c.name AS category_name
+             FROM products p
+             JOIN categories c ON c.id = p.category_id'
+        )->fetchAll();
+
+        foreach ($products as $product) {
+            $elastic->indexProduct($product);
+        }
+        line('Products reindexed: ' . count($products));
+        break;
+
+    case 'reports:recalculate-product-stats':
+        $pdo->exec('DELETE FROM product_stats');
+        $pdo->exec(
+            'INSERT INTO product_stats (product_id, orders_count, units_sold, revenue)
+             SELECT product_id, COUNT(DISTINCT order_id), SUM(quantity), SUM(total)
+             FROM order_items
+             GROUP BY product_id'
+        );
+        line('Product stats recalculated.');
+        break;
+
+    default:
+        line('Commands: migrate, seed, cache:warm-catalog, search:reindex-products, reports:recalculate-product-stats');
+}

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ENV_FILE="${ENV_FILE:-.env}"
+APP_INTERNAL_PORT="${APP_INTERNAL_PORT:-8080}"
+DEFAULT_APP_PORT="${DEFAULT_APP_PORT:-8080}"
+
+read_env_value() {
+    local key="$1"
+    local fallback="$2"
+
+    if [ -f "$ENV_FILE" ]; then
+        local value
+        value="$(awk -F= -v key="$key" '$1 == key {print substr($0, length(key) + 2); found=1} END {if (!found) exit 1}' "$ENV_FILE" 2>/dev/null || true)"
+        if [ -n "$value" ]; then
+            printf '%s\n' "$value"
+            return
+        fi
+    fi
+
+    printf '%s\n' "$fallback"
+}
+
+write_env_value() {
+    local key="$1"
+    local value="$2"
+
+    touch "$ENV_FILE"
+
+    if grep -q "^${key}=" "$ENV_FILE"; then
+        sed -i "s/^${key}=.*/${key}=${value}/" "$ENV_FILE"
+    else
+        printf '\n%s=%s\n' "$key" "$value" >> "$ENV_FILE"
+    fi
+}
+
+current_app_port() {
+    docker compose port app "$APP_INTERNAL_PORT" 2>/dev/null | awk -F: 'NF {print $NF; exit}'
+}
+
+port_is_free() {
+    local port="$1"
+
+    python3 - "$port" <<'PY'
+import socket
+import sys
+
+port = int(sys.argv[1])
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("0.0.0.0", port))
+    except OSError:
+        sys.exit(1)
+PY
+}
+
+port_is_usable() {
+    local port="$1"
+    local published_port
+
+    published_port="$(current_app_port || true)"
+
+    if [ "$published_port" = "$port" ]; then
+        return 0
+    fi
+
+    port_is_free "$port"
+}
+
+choose_port() {
+    local port="$1"
+
+    while ! port_is_usable "$port"; do
+        port=$((port + 1))
+    done
+
+    printf '%s\n' "$port"
+}
+
+configured_port="${APP_PORT:-$(read_env_value APP_PORT "$DEFAULT_APP_PORT")}"
+selected_port="$(choose_port "$configured_port")"
+
+if [ "$selected_port" != "$configured_port" ]; then
+    printf 'Port %s is busy, using %s instead.\n' "$configured_port" "$selected_port"
+    write_env_value APP_PORT "$selected_port"
+fi
+
+export APP_PORT="$selected_port"
+
+docker compose up -d "$@"
+
+printf 'App URL: http://localhost:%s\n' "$selected_port"
